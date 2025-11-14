@@ -1,0 +1,226 @@
+// Prisma Schema for Zoho Recruit Clone
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Company model for multi-tenancy
+model Company {
+  id          String   @id @default(cuid())
+  name        String
+  email       String   @unique
+  website     String?
+  logo        String?
+  description String?  @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users        User[]
+  jobs         Job[]
+  candidates   Candidate[]
+  applications Application[]
+  interviews   Interview[]
+
+  @@map("companies")
+}
+
+// User model - Recruiters and hiring managers
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  password      String
+  role          UserRole  @default(RECRUITER)
+  avatar        String?
+  companyId     String
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  jobsCreated   Job[]     @relation("JobCreator")
+  interviews    Interview[]
+  activities    Activity[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  RECRUITER
+  HIRING_MANAGER
+}
+
+// Job Posting model
+model Job {
+  id              String      @id @default(cuid())
+  title           String
+  description     String      @db.Text
+  department      String?
+  location        String
+  employmentType  EmploymentType @default(FULL_TIME)
+  experienceLevel String?
+  salaryMin       Int?
+  salaryMax       Int?
+  currency        String?     @default("USD")
+  skills          String[]    @default([])
+  requirements    String?     @db.Text
+  responsibilities String?    @db.Text
+  benefits        String?     @db.Text
+  status          JobStatus   @default(DRAFT)
+  openings        Int         @default(1)
+  companyId       String
+  company         Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdById     String
+  createdBy       User        @relation("JobCreator", fields: [createdById], references: [id])
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  publishedAt     DateTime?
+  closedAt        DateTime?
+
+  applications    Application[]
+
+  @@map("jobs")
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERNSHIP
+  TEMPORARY
+}
+
+enum JobStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+  ON_HOLD
+}
+
+// Candidate model
+model Candidate {
+  id           String   @id @default(cuid())
+  firstName    String
+  lastName     String
+  email        String
+  phone        String?
+  location     String?
+  resumeUrl    String?
+  resumeText   String?  @db.Text
+  linkedinUrl  String?
+  portfolioUrl String?
+  currentTitle String?
+  currentCompany String?
+  skills       String[] @default([])
+  experience   Int?     // Years of experience
+  education    String?
+  summary      String?  @db.Text
+  source       String?  @default("Career Portal")
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  applications Application[]
+  interviews   Interview[]
+
+  @@unique([email, companyId])
+  @@map("candidates")
+}
+
+// Application - Link between Candidate and Job
+model Application {
+  id             String            @id @default(cuid())
+  candidateId    String
+  candidate      Candidate         @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  jobId          String
+  job            Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  status         ApplicationStatus @default(APPLIED)
+  stage          String            @default("Applied")
+  rating         Int?              // 1-5 stars
+  notes          String?           @db.Text
+  coverLetter    String?           @db.Text
+  appliedAt      DateTime          @default(now())
+  companyId      String
+  company        Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  updatedAt      DateTime          @updatedAt
+
+  interviews     Interview[]
+  activities     Activity[]
+
+  @@unique([candidateId, jobId])
+  @@map("applications")
+}
+
+enum ApplicationStatus {
+  APPLIED
+  SCREENING
+  INTERVIEW
+  ASSESSMENT
+  OFFER
+  HIRED
+  REJECTED
+  WITHDRAWN
+}
+
+// Interview scheduling
+model Interview {
+  id            String         @id @default(cuid())
+  applicationId String
+  application   Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  candidateId   String
+  candidate     Candidate      @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  interviewerId String
+  interviewer   User           @relation(fields: [interviewerId], references: [id])
+  title         String
+  description   String?        @db.Text
+  scheduledAt   DateTime
+  duration      Int            @default(60) // minutes
+  location      String?        // Physical or video link
+  type          InterviewType  @default(VIDEO)
+  status        InterviewStatus @default(SCHEDULED)
+  feedback      String?        @db.Text
+  rating        Int?           // 1-5 stars
+  companyId     String
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@map("interviews")
+}
+
+enum InterviewType {
+  PHONE
+  VIDEO
+  IN_PERSON
+  TECHNICAL
+  HR
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  RESCHEDULED
+  NO_SHOW
+}
+
+// Activity log for audit trail
+model Activity {
+  id            String      @id @default(cuid())
+  type          String      // "application_created", "status_changed", "interview_scheduled", etc.
+  description   String
+  metadata      Json?       // Additional data
+  applicationId String?
+  application   Application? @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  userId        String?
+  user          User?       @relation(fields: [userId], references: [id])
+  createdAt     DateTime    @default(now())
+
+  @@map("activities")
+}
